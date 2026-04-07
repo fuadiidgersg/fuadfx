@@ -14,7 +14,7 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { GoogleGenAI, Type } from "@google/genai";
 import { TradingAccount, Trade, DashboardStats, TradeType, Emotion, AccountCategory, TradeStatus, CalendarEvent, MarketNews } from './types';
 import { NAV_ITEMS } from './constants';
-import { calculateStats, getEquityCurve, getStatsBySymbol } from './services/analyticsService';
+import { calculateStats, getEquityCurve, getStatsBySymbol, filterTradesByTimeframe, type SymbolPnlRow } from './services/analyticsService';
 import { parseMT5CSV, parseMT5Excel } from './services/parserService';
 
 // --- UI Components ---
@@ -418,7 +418,7 @@ const TradeCalendar = ({ trades, onSelectDate, selectedDate }: { trades: Trade[]
 
 // --- Dashboard Page ---
 
-const DashboardPage = ({ trades, stats, equityData, account }: { trades: Trade[], stats: DashboardStats, equityData: any[], account: TradingAccount }) => {
+const DashboardPage = ({ trades, stats, account }: { trades: Trade[], stats: DashboardStats, account: TradingAccount }) => {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [timeframe, setTimeframe] = useState<'1W' | '1M' | '3M' | 'ALL'>('ALL');
   
@@ -446,6 +446,11 @@ const DashboardPage = ({ trades, stats, equityData, account }: { trades: Trade[]
       return d.getDate() === selectedDate.getDate() && d.getMonth() === selectedDate.getMonth() && d.getFullYear() === selectedDate.getFullYear();
     });
   }, [trades, selectedDate]);
+
+  const equityData = useMemo(
+    () => getEquityCurve(filterTradesByTimeframe(trades, timeframe), account.initialBalance),
+    [trades, timeframe, account.initialBalance]
+  );
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -824,13 +829,11 @@ export default function App() {
   const currentAccount = accounts.find(a => a.id === currentAccountId) || accounts[0];
   const accountTrades = useMemo(() => trades.filter(t => t.accountId === currentAccountId), [trades, currentAccountId]);
   const stats = useMemo(() => calculateStats(accountTrades, currentAccount?.initialBalance), [accountTrades, currentAccount]);
-  const equityData = useMemo(() => getEquityCurve(accountTrades, currentAccount?.initialBalance || 0), [accountTrades, currentAccount]);
-
   return (
     <HashRouter>
       <Layout accounts={accounts} currentAccount={currentAccount} onSelectAccount={(acc) => setCurrentAccountId(acc.id)}>
         <Routes>
-          <Route path="/" element={<DashboardPage trades={accountTrades} stats={stats} equityData={equityData} account={currentAccount} />} />
+          <Route path="/" element={<DashboardPage trades={accountTrades} stats={stats} account={currentAccount} />} />
           <Route path="/accounts" element={<AccountsPage accounts={accounts} currentAccountId={currentAccountId} onSelect={setCurrentAccountId} onAdd={(acc) => setAccounts([...accounts, acc])} />} />
           <Route path="/journal" element={<JournalPage trades={accountTrades} onUpdateTrade={(id, up) => setTrades(prev => prev.map(t => t.id === id ? { ...t, ...up } : t))} />} />
           <Route path="/analytics" element={<AdvancedAnalyticsPage trades={accountTrades} />} />
@@ -844,11 +847,11 @@ export default function App() {
                   <p className="text-[11px] text-slate-500 mb-10 px-12 uppercase tracking-widest relative z-10 font-bold">Process Institutional MT5 Statement</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative z-10">
                     <label className="flex flex-col items-center justify-center p-10 bg-[#06080f] border border-slate-800 rounded-3xl hover:border-blue-500/50 transition-all cursor-pointer group/item">
-                      <input type="file" className="hidden" accept=".csv" onChange={async (e) => { if (e.target.files?.[0]) { const text = await e.target.files[0].text(); const res = parseMT5CSV(text, currentAccountId); setTrades([...trades, ...res.map(t => ({...t, accountId: currentAccountId}))]); } }} />
+                      <input type="file" className="hidden" accept=".csv" onChange={async (e) => { if (e.target.files?.[0]) { const text = await e.target.files[0].text(); const res = parseMT5CSV(text, currentAccountId); setTrades([...trades, ...res.map((t: Trade) => ({...t, accountId: currentAccountId}))]); } }} />
                       <Upload size={40} className="text-slate-700 mb-3 group-hover/item:text-blue-500 transition-colors" /><span className="text-[10px] font-black text-slate-500 uppercase tracking-widest group-hover/item:text-white">CSV Stream</span>
                     </label>
                     <label className="flex flex-col items-center justify-center p-10 bg-[#06080f] border border-slate-800 rounded-3xl hover:border-emerald-500/50 transition-all cursor-pointer group/item">
-                      <input type="file" className="hidden" accept=".xlsx,.xls" onChange={async (e) => { if (e.target.files?.[0]) { const res = await parseMT5Excel(e.target.files[0], currentAccountId); setTrades([...trades, ...res.map(t => ({...t, accountId: currentAccountId}))]); } }} />
+                      <input type="file" className="hidden" accept=".xlsx,.xls" onChange={async (e) => { if (e.target.files?.[0]) { const res = await parseMT5Excel(e.target.files[0], currentAccountId); setTrades([...trades, ...res.map((t: Trade) => ({...t, accountId: currentAccountId}))]); } }} />
                       <FileSpreadsheet size={40} className="text-slate-700 mb-3 group-hover/item:text-emerald-500 transition-colors" /><span className="text-[10px] font-black text-slate-500 uppercase tracking-widest group-hover/item:text-white">XLSX Data</span>
                     </label>
                   </div>
@@ -976,7 +979,7 @@ const AdvancedAnalyticsPage = ({ trades }: { trades: Trade[] }) => {
             <YAxis hide />
             <Tooltip cursor={{ fill: '#1e293b' }} contentStyle={{ backgroundColor: '#0d1117', border: '1px solid #30363d' }} />
             <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
-              {symbolStats.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.profit >= 0 ? '#10b981' : '#f43f5e'} />))}
+              {symbolStats.map((entry: SymbolPnlRow, index: number) => (<Cell key={`cell-${index}`} fill={entry.profit >= 0 ? '#10b981' : '#f43f5e'} />))}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
